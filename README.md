@@ -1,0 +1,56 @@
+# Playit
+
+Playit is a local-first Flutter desktop media player and FFmpeg converter. It uses `media_kit`/libmpv for playback, Riverpod for state, and SQLite for the media library, playlists, favorites, history, and resume positions.
+
+## Features
+
+- Video and audio playback with queue, seek, speed, volume, shuffle, repeat, subtitles, and resume
+- Recursive folder scanning with FFprobe metadata and generated video thumbnails
+- Library sections for videos, music, playlists, favorites, and history
+- Search, file/folder picker, network streams, and desktop drag-and-drop
+- Full player and persistent now-playing controls
+- FFmpeg conversion queue with format/codec selection, progress, and cancellation
+- Dark, light, and AMOLED themes with persistent settings
+
+## Prerequisites
+
+- Flutter stable 3.24 or newer with desktop support enabled
+- FFmpeg and FFprobe on `PATH`, or their containing directory selected in Playit Settings
+- Platform build tools for Windows, macOS, or Linux
+
+## First local setup
+
+The source was authored in an environment without the Flutter SDK, so generate only the standard native runner files before the first build:
+
+```bash
+flutter create --platforms=windows,macos,linux --project-name playit .
+flutter pub get
+```
+
+This preserves the existing `lib/` application source while adding the normal platform runner directories.
+
+## Run
+
+```bash
+flutter run -d windows
+# or: flutter run -d macos
+# or: flutter run -d linux
+```
+
+## Validate and package
+
+```bash
+flutter analyze
+flutter test
+flutter build windows
+```
+
+Use the equivalent `flutter build macos` or `flutter build linux` command for other desktop platforms. For redistribution, bundle FFmpeg according to its license or document it as an external prerequisite.
+
+## Architecture
+
+- `lib/core/database`: SQLite schema and repository
+- `lib/core/services`: scanner, settings, FFmpeg/FFprobe integration
+- `lib/core/state`: Riverpod providers and controllers
+- `lib/features`: home, library, player, playlists, history, converter, settings, and shell
+- `lib/shared`: reusable models and widgets

@@ -1,0 +1,46 @@
+name: playit
+description: A premium cross-platform desktop media player and converter built with Flutter.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State management
+  flutter_riverpod: 2.6.1
+
+  # Playback (libmpv backend)
+  media_kit: ^1.1.11
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.5
+
+  # Local database
+  sqlite3_flutter_libs: ^0.6.0+eol
+  sqflite_common_ffi: ^2.3.3
+
+  # Desktop platform features
+  window_manager: ^0.5.2
+  file_picker: ^12.0.0-beta.7
+  desktop_drop: ^0.7.1
+  path_provider: ^2.1.4
+  shared_preferences: ^2.3.2
+
+  # Utilities
+  path: ^1.9.0
+  intl: ^0.20.3
+  collection: ^1.18.0
+  uuid: ^4.5.1
+  google_fonts: ^8.2.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
