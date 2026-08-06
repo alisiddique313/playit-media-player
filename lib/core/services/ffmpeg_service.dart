@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/return_code.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart' as p;
 
 import '../constants/formats.dart';
@@ -30,43 +34,47 @@ class MediaProbe {
   final List<String> subtitleTracks;
 }
 
-/// Wraps the system `ffmpeg` / `ffprobe` binaries. The user can override the
-/// binary directory in Settings; otherwise the executables must be on PATH.
+/// Wraps the FFmpeg and FFprobe builds bundled by `ffmpeg_kit_flutter_new`, so
+/// no external FFmpeg installation is required.
+///
+/// FFmpegKit ships native libraries for Android, iOS, macOS, Windows, and
+/// Linux. There is no browser implementation, so every entry point degrades to
+/// a no-op on web.
 class FfmpegService {
-  FfmpegService({String? binaryDir}) : _binaryDir = binaryDir;
+  /// Whether FFmpeg can run on the current platform at all.
+  bool get isSupported => !kIsWeb;
 
-  String? _binaryDir;
-  set binaryDir(String? value) => _binaryDir = value;
-
-  String get _ffmpeg => _resolve('ffmpeg');
-  String get _ffprobe => _resolve('ffprobe');
-
-  String _resolve(String name) {
-    if (_binaryDir == null || _binaryDir!.isEmpty) return name;
-    return p.join(_binaryDir!, name);
-  }
+  static const String unsupportedMessage =
+      'Conversion requires the desktop app; browsers cannot run FFmpeg.';
 
   Future<bool> isAvailable() async {
+    if (kIsWeb) return false;
     try {
-      final result = await Process.run(_ffmpeg, ['-version']);
-      return result.exitCode == 0;
+      final session = await FFmpegKit.executeWithArguments(['-version']);
+      return ReturnCode.isSuccess(await session.getReturnCode());
     } catch (_) {
       return false;
     }
   }
 
   Future<MediaProbe> probe(String path) async {
+    if (kIsWeb) return const MediaProbe();
     try {
-      final result = await Process.run(_ffprobe, [
+      final session = await FFprobeKit.executeWithArguments([
         '-v', 'quiet',
         '-print_format', 'json',
         '-show_format',
         '-show_streams',
         path,
       ]);
-      if (result.exitCode != 0) return const MediaProbe();
+      if (!ReturnCode.isSuccess(await session.getReturnCode())) {
+        return const MediaProbe();
+      }
 
-      final data = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      final output = await session.getOutput();
+      if (output == null || output.trim().isEmpty) return const MediaProbe();
+
+      final data = jsonDecode(output) as Map<String, dynamic>;
       final format = data['format'] as Map<String, dynamic>? ?? {};
       final streams = (data['streams'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
 
@@ -112,76 +120,91 @@ class FfmpegService {
 
   /// Extracts a single frame ~10% into the video as a JPEG thumbnail.
   Future<String?> generateThumbnail(String path, {int atSeconds = 5}) async {
+    if (kIsWeb) return null;
     if (!MediaFormats.isVideo(path)) return null;
     try {
       final cache = await thumbnailCacheDir();
       final output = p.join(cache.path, '${path.hashCode}.jpg');
       if (File(output).existsSync()) return output;
 
-      final result = await Process.run(_ffmpeg, [
+      final session = await FFmpegKit.executeWithArguments([
         '-ss', '$atSeconds',
         '-i', path,
         '-frames:v', '1',
         '-vf', 'scale=480:-1',
         '-y', output,
       ]);
-      return result.exitCode == 0 && File(output).existsSync() ? output : null;
+      final succeeded = ReturnCode.isSuccess(await session.getReturnCode());
+      return succeeded && File(output).existsSync() ? output : null;
     } catch (_) {
       return null;
     }
   }
 
   /// Runs a conversion, streaming progress in the 0..1 range.
-  Stream<ConvertJob> convert(ConvertJob job) async* {
-    final probe = await this.probe(job.inputPath);
-    final totalMs = probe.durationMs;
-
-    final args = _buildArgs(job);
-    yield job.copyWith(status: ConvertStatus.running, progress: 0);
-
-    late final Process process;
-    _running[job.id] = () {};
-    try {
-      process = await Process.start(_ffmpeg, args);
-    } catch (e) {
-      yield job.copyWith(status: ConvertStatus.failed, message: 'FFmpeg not found: $e');
-      return;
+  Stream<ConvertJob> convert(ConvertJob job) {
+    if (kIsWeb) {
+      return Stream.value(
+        job.copyWith(status: ConvertStatus.failed, message: unsupportedMessage),
+      );
     }
-    _running[job.id] = process.kill;
 
     final controller = StreamController<ConvertJob>();
-    final timeRegex = RegExp(r'time=(\d+):(\d+):(\d+)\.(\d+)');
-
-    process.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-      final match = timeRegex.firstMatch(line);
-      if (match != null && totalMs > 0) {
-        final h = int.parse(match.group(1)!);
-        final m = int.parse(match.group(2)!);
-        final s = int.parse(match.group(3)!);
-        final cs = int.parse(match.group(4)!);
-        final doneMs = ((h * 3600 + m * 60 + s) * 1000) + (cs * 10);
-        controller.add(job.copyWith(status: ConvertStatus.running, progress: (doneMs / totalMs).clamp(0, .99)));
-      }
-    });
-
-    unawaited(process.exitCode.then((code) {
-      _running.remove(job.id);
-      if (code == 0) {
-        controller.add(job.copyWith(status: ConvertStatus.completed, progress: 1));
-      } else if (code < 0) {
-        controller.add(job.copyWith(status: ConvertStatus.cancelled));
-      } else {
-        controller.add(job.copyWith(status: ConvertStatus.failed, message: 'Exit code $code'));
-      }
-      controller.close();
-    }));
-
-    yield* controller.stream;
+    controller.onListen = () => unawaited(_run(job, controller));
+    return controller.stream;
   }
 
-  final Map<String, void Function()> _running = {};
+  Future<void> _run(ConvertJob job, StreamController<ConvertJob> controller) async {
+    final totalMs = (await probe(job.inputPath)).durationMs;
 
-  void cancel(String jobId) => _running[jobId]?.call();
+    controller.add(job.copyWith(status: ConvertStatus.running, progress: 0));
+
+    try {
+      final session = await FFmpegKit.executeWithArgumentsAsync(
+        _buildArgs(job),
+        (session) async {
+          _sessions.remove(job.id);
+          final code = await session.getReturnCode();
+          if (ReturnCode.isSuccess(code)) {
+            controller.add(job.copyWith(status: ConvertStatus.completed, progress: 1));
+          } else if (ReturnCode.isCancel(code)) {
+            controller.add(job.copyWith(status: ConvertStatus.cancelled));
+          } else {
+            controller.add(job.copyWith(
+              status: ConvertStatus.failed,
+              message: 'FFmpeg exited with ${code?.getValue() ?? 'an unknown error'}',
+            ));
+          }
+          await controller.close();
+        },
+        null,
+        (statistics) {
+          if (totalMs <= 0) return;
+          controller.add(job.copyWith(
+            status: ConvertStatus.running,
+            progress: (statistics.getTime() / totalMs).clamp(0, .99),
+          ));
+        },
+      );
+
+      final sessionId = session.getSessionId();
+      if (sessionId != null) _sessions[job.id] = sessionId;
+    } catch (error) {
+      controller.add(job.copyWith(
+        status: ConvertStatus.failed,
+        message: 'Could not start FFmpeg: $error',
+      ));
+      await controller.close();
+    }
+  }
+
+  /// Maps our job ids onto FFmpegKit session ids so a job can be cancelled.
+  final Map<String, int> _sessions = {};
+
+  void cancel(String jobId) {
+    final sessionId = _sessions.remove(jobId);
+    if (sessionId != null) unawaited(FFmpegKit.cancel(sessionId));
+  }
 
   List<String> _buildArgs(ConvertJob job) {
     final base = <String>['-i', job.inputPath, '-y'];
@@ -203,12 +226,32 @@ class FfmpegService {
           base.addAll(['-c:a', 'pcm_s16le']);
       }
     } else {
+      // WebM only accepts VP8/VP9/AV1 video with Vorbis/Opus audio. Remap
+      // incompatible H.26x choices onto VP9 so the encode does not fail.
+      final isWebm = job.format == 'webm';
       final codec = switch (job.codec) {
-        'H.265' => 'libx265',
+        'H.265' when !isWebm => 'libx265',
+        'VP9' => 'libvpx-vp9',
         'AV1' => 'libaom-av1',
+        _ when isWebm => 'libvpx-vp9',
         _ => 'libx264',
       };
-      base.addAll(['-c:v', codec, '-crf', '23', '-preset', 'medium', '-c:a', 'aac', '-b:a', '160k']);
+
+      base.addAll(['-c:v', codec, '-crf', '23']);
+      if (codec == 'libvpx-vp9') {
+        // libvpx treats CRF as a cap unless the bitrate is explicitly zero, and
+        // it has no -preset; -deadline/-cpu-used are its speed controls.
+        base.addAll(['-b:v', '0', '-deadline', 'good', '-cpu-used', '2']);
+      } else if (codec == 'libaom-av1') {
+        // libaom has no -preset; -cpu-used 4 is a sane speed/quality tradeoff.
+        base.addAll(['-b:v', '0', '-cpu-used', '4']);
+      } else {
+        base.addAll(['-preset', 'medium']);
+      }
+
+      base.addAll(isWebm
+          ? ['-c:a', 'libopus', '-b:a', '160k']
+          : ['-c:a', 'aac', '-b:a', '160k']);
     }
 
     base.add(job.outputPath);

@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -71,12 +72,15 @@ class _AppTopBarState extends ConsumerState<AppTopBar> {
             ),
           ),
           const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _openFolder,
-            icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-            label: const Text('Add folder'),
-          ),
-          const SizedBox(width: 10),
+          // Browsers cannot hand out a folder path to scan.
+          if (!kIsWeb) ...[
+            OutlinedButton.icon(
+              onPressed: _openFolder,
+              icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+              label: const Text('Add folder'),
+            ),
+            const SizedBox(width: 10),
+          ],
           FilledButton.icon(
             onPressed: _openFile,
             icon: const Icon(Icons.add_rounded, size: 18),
@@ -106,8 +110,24 @@ final result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: [...MediaFormats.video, ...MediaFormats.audio],
     );
-    final path = result?.files.single.path;
-    if (path == null) return;
+    if (result == null) return;
+
+    final path = result.files.single.path;
+    if (path == null) {
+      // On web the picker returns bytes without a file path, which the library
+      // and player both need.
+      if (kIsWeb && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Browsers do not expose file paths. Use "Open network stream" to play a URL.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     final item = await ref.read(libraryProvider.notifier).addSingleFile(path);
     await ref.read(playbackProvider.notifier).open(item);
   }
