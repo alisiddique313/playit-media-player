@@ -18,18 +18,6 @@ __v0_jsx-dev-runtime.ts
 build/
 coverage/
 
-# Flutter web build artifacts staged into web/ during Vercel builds (or local tests).
-# Keep the source templates (index.html, manifest, icons, favicon) tracked.
-/web/flutter_bootstrap.js
-/web/flutter.js
-/web/flutter_service_worker.js
-/web/main.dart.js
-/web/main.dart.js.map
-/web/version.json
-/web/.last_build_id
-/web/assets/
-/web/canvaskit/
-
 # Native build artifacts
 **/ephemeral/
 **/GeneratedPluginRegistrant.*
