@@ -17,6 +17,7 @@ __v0_jsx-dev-runtime.ts
 .pub/
 build/
 coverage/
+dist/
 
 # Native build artifacts
 **/ephemeral/
