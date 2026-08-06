@@ -14,7 +14,8 @@ abstract final class MediaFormats {
 
   static const conversionAudio = <String>['mp3', 'aac', 'wav', 'flac', 'ogg', 'm4a'];
   static const conversionVideo = <String>['mp4', 'mkv', 'avi', 'mov', 'webm'];
-  static const videoCodecs = <String>['H.264', 'H.265', 'AV1'];
+  /// Encoders available in the bundled FFmpeg full-GPL build.
+  static const videoCodecs = <String>['H.264', 'H.265', 'VP9', 'AV1'];
 
   static String extensionOf(String path) {
     final name = path.split(RegExp(r'[/\\]')).last;

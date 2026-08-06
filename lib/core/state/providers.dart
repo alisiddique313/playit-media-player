@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/app_database.dart';
@@ -51,16 +50,10 @@ final settingsServiceProvider =
 
 /// FFmpeg service
 ///
-/// Your FFmpeg installation:
-///
-/// E:\ffmpeg\bin\ffmpeg.exe
-/// E:\ffmpeg\bin\ffprobe.exe
-///
-/// The FfmpegService automatically adds .exe on Windows.
+/// FFmpeg and FFprobe binaries ship with the app via ffmpeg_kit_flutter_new,
+/// so there is nothing to install or configure.
 final ffmpegServiceProvider = Provider<FfmpegService>((ref) {
-  return FfmpegService(
-    binaryDir: r'E:\ffmpeg\bin',
-  );
+  return FfmpegService();
 });
 
 /// Settings provider
@@ -70,7 +63,6 @@ final settingsProvider = StateNotifierProvider<
 >((ref) {
   return SettingsController(
     ref.watch(settingsServiceProvider),
-    ref,
   );
 });
 
@@ -78,28 +70,16 @@ class SettingsController
     extends StateNotifier<AsyncValue<AppSettings>> {
   SettingsController(
     this._service,
-    this._ref,
   ) : super(const AsyncValue.loading()) {
     _init();
   }
 
   final SettingsService _service;
-  final Ref _ref;
 
   /// Load settings when the app starts.
   Future<void> _init() async {
     try {
-      final settings = await _service.load();
-
-      state = AsyncValue.data(settings);
-
-      // Only override the default FFmpeg path
-      // if the user has configured a custom path.
-      if (settings.ffmpegDirectory.isNotEmpty) {
-        _ref
-            .read(ffmpegServiceProvider)
-            .binaryDir = settings.ffmpegDirectory;
-      }
+      state = AsyncValue.data(await _service.load());
     } catch (error, stackTrace) {
       state = AsyncValue.error(error, stackTrace);
     }
@@ -108,16 +88,6 @@ class SettingsController
   /// Update and save settings.
   Future<void> update(AppSettings settings) async {
     state = AsyncValue.data(settings);
-
-    // Only change the FFmpeg directory if it is not empty.
-    //
-    // Otherwise the default path remains:
-    // E:\ffmpeg\bin
-    if (settings.ffmpegDirectory.isNotEmpty) {
-      _ref
-          .read(ffmpegServiceProvider)
-          .binaryDir = settings.ffmpegDirectory;
-    }
 
     await _service.save(settings);
   }
@@ -153,8 +123,12 @@ class LibraryController
       _ref.read(mediaRepositoryProvider);
 
   Future<void> _load() async {
-    await _ref.read(databaseProvider.future);
-    await refresh();
+    try {
+      await _ref.read(databaseProvider.future);
+      await refresh();
+    } catch (error, stackTrace) {
+      state = AsyncValue.error(error, stackTrace);
+    }
   }
 
   Future<void> refresh() async {
@@ -375,9 +349,13 @@ class PlaylistController
       _ref.read(mediaRepositoryProvider);
 
   Future<void> _load() async {
-    await _ref.read(databaseProvider.future);
+    try {
+      await _ref.read(databaseProvider.future);
 
-    await refresh();
+      await refresh();
+    } catch (_) {
+      state = const [];
+    }
   }
 
   Future<void> refresh() async {

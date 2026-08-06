@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:uuid/uuid.dart';
 
 import '../constants/formats.dart';
@@ -15,6 +16,8 @@ class LibraryScanner {
 
   /// Recursively scans [folder] for media files and returns enriched items.
   Future<List<MediaItem>> scanFolder(String folder, {void Function(int found)? onProgress}) async {
+    if (kIsWeb) return [];
+
     final directory = Directory(folder);
     if (!directory.existsSync()) return [];
 
@@ -29,7 +32,6 @@ class LibraryScanner {
   }
 
   Future<MediaItem> buildItem(String path) async {
-    final file = File(path);
     final kind = MediaFormats.isVideo(path) ? MediaKind.video : MediaKind.audio;
     final probe = await ffmpeg.probe(path);
     final thumbnail = kind == MediaKind.video ? await ffmpeg.generateThumbnail(path) : null;
@@ -46,8 +48,14 @@ class LibraryScanner {
       codec: probe.codec,
       bitrate: probe.bitrate,
       fps: probe.fps,
-      fileSize: file.existsSync() ? file.lengthSync() : 0,
+      fileSize: _sizeOf(path),
       addedAt: DateTime.now(),
     );
+  }
+
+  int _sizeOf(String path) {
+    if (kIsWeb) return 0;
+    final file = File(path);
+    return file.existsSync() ? file.lengthSync() : 0;
   }
 }

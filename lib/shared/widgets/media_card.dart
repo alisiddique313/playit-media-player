@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -113,7 +114,7 @@ class _Thumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final thumbnail = item.thumbnailPath;
-    if (thumbnail != null && File(thumbnail).existsSync()) {
+    if (!kIsWeb && thumbnail != null && File(thumbnail).existsSync()) {
       return Image.file(File(thumbnail), fit: BoxFit.cover, errorBuilder: (_, __, ___) => _fallback(context));
     }
     return _fallback(context);

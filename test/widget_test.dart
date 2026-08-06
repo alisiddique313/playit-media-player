@@ -1,30 +1,25 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:playit/main.dart';
+import 'package:playit/core/constants/formats.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('MediaFormats', () {
+    test('classifies media by extension, ignoring case and path style', () {
+      expect(MediaFormats.isVideo(r'C:\movies\Sample.MKV'), isTrue);
+      expect(MediaFormats.isAudio('/home/me/song.flac'), isTrue);
+      expect(MediaFormats.isSubtitle('captions.srt'), isTrue);
+      expect(MediaFormats.isMedia('notes.txt'), isFalse);
+    });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    test('handles names without an extension', () {
+      expect(MediaFormats.extensionOf('README'), isEmpty);
+      expect(MediaFormats.isMedia('README'), isFalse);
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    test('offers the codecs present in the bundled FFmpeg build', () {
+      expect(
+        MediaFormats.videoCodecs,
+        containsAll(['H.264', 'H.265', 'VP9', 'AV1']),
+      );
+    });
   });
 }

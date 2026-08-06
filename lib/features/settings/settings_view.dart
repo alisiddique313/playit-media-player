@@ -67,11 +67,16 @@ class SettingsView extends ConsumerWidget {
             title: 'Files and tools',
             icon: Icons.folder_open_rounded,
             children: [
-              _FolderField(label: 'FFmpeg binary folder', value: settings.ffmpegDirectory, onChanged: (value) => _save(ref, settings.copyWith(ffmpegDirectory: value))),
-              const SizedBox(height: 14),
               _FolderField(label: 'Conversion output folder', value: settings.outputDirectory, onChanged: (value) => _save(ref, settings.copyWith(outputDirectory: value))),
               const SizedBox(height: 14),
               _FolderField(label: 'Screenshot folder', value: settings.screenshotDirectory, onChanged: (value) => _save(ref, settings.copyWith(screenshotDirectory: value))),
+              const SizedBox(height: 6),
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.check_circle_outline_rounded),
+                title: Text('FFmpeg is bundled with Playit'),
+                subtitle: Text('Nothing to install or configure.'),
+              ),
             ],
           ),
           const SizedBox(height: 16),

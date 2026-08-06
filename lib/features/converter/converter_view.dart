@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../core/constants/formats.dart';
+import '../../core/services/ffmpeg_service.dart';
 import '../../core/state/providers.dart';
 import '../../shared/models/convert_job.dart';
 
@@ -61,9 +63,11 @@ class _ConverterViewState extends ConsumerState<ConverterView> {
               color: colors.secondary.withValues(alpha: .09),
               child: ListTile(
                 leading: Icon(Icons.warning_amber_rounded, color: colors.secondary),
-                title: const Text('FFmpeg was not found'),
-                subtitle: const Text('Install FFmpeg or choose its binary folder in Settings.'),
-                trailing: TextButton(onPressed: _checkFfmpeg, child: const Text('Check again')),
+                title: Text(kIsWeb ? 'Conversion needs the desktop app' : 'FFmpeg could not be started'),
+                subtitle: Text(kIsWeb
+                    ? FfmpegService.unsupportedMessage
+                    : 'The bundled FFmpeg libraries failed to load on this device.'),
+                trailing: kIsWeb ? null : TextButton(onPressed: _checkFfmpeg, child: const Text('Check again')),
               ),
             ),
           const SizedBox(height: 16),
@@ -85,7 +89,7 @@ class _ConverterViewState extends ConsumerState<ConverterView> {
                     child: DropdownButtonFormField<String>(
                       value: _codec,
                       decoration: const InputDecoration(labelText: 'Video codec'),
-                      items: const ['H.264', 'H.265', 'AV1'].map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
+                      items: MediaFormats.videoCodecs.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
                       onChanged: MediaFormats.conversionAudio.contains(_format) ? null : (value) => setState(() => _codec = value ?? 'H.264'),
                     ),
                   ),
