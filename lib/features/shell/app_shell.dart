@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/formats.dart';
 import '../../core/state/providers.dart';
 import '../../shared/widgets/sidebar.dart';
+import '../../shared/widgets/window_title_bar.dart';
 import '../../shared/widgets/top_bar.dart';
 import '../converter/converter_view.dart';
 import '../history/history_view.dart';
@@ -53,6 +54,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 Expanded(
                   child: Column(
                     children: [
+                      const WindowTitleBar(),
                       const AppTopBar(),
                       Expanded(
                         child: AnimatedSwitcher(
