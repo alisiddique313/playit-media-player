@@ -20,7 +20,7 @@ Future<void> main() async {
       center: true,
       title: 'Playit',
       backgroundColor: Colors.transparent,
-      titleBarStyle: TitleBarStyle.normal,
+      titleBarStyle: TitleBarStyle.hidden,
     );
     await windowManager.waitUntilReadyToShow(options, () async {
       await windowManager.show();
