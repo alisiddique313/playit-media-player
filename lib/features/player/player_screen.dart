@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../core/utils/formatters.dart';
 import '../../shared/models/media_item.dart';
@@ -16,6 +17,20 @@ class PlayerScreen extends ConsumerStatefulWidget {
 
 class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _controlsVisible = true;
+  bool _isFullScreen = false;
+
+  Future<void> _toggleFullScreen() async {
+    _isFullScreen = !_isFullScreen;
+    await windowManager.setFullScreen(_isFullScreen);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _leaveFullScreen() async {
+    if (_isFullScreen) {
+      _isFullScreen = false;
+      await windowManager.setFullScreen(false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +52,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           _PlayPauseIntent: CallbackAction<_PlayPauseIntent>(onInvoke: (_) => controller.toggle()),
           _SkipIntent: CallbackAction<_SkipIntent>(onInvoke: (intent) => controller.skip(Duration(seconds: intent.seconds))),
           _VolumeIntent: CallbackAction<_VolumeIntent>(onInvoke: (intent) => controller.setVolume(state.volume + intent.delta)),
-          _CloseIntent: CallbackAction<_CloseIntent>(onInvoke: (_) => Navigator.of(context).pop()),
+          _CloseIntent: CallbackAction<_CloseIntent>(onInvoke: (_) { _leaveFullScreen(); Navigator.of(context).pop(); return null; }),
         },
         child: Focus(
           autofocus: true,
@@ -48,7 +63,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => setState(() => _controlsVisible = !_controlsVisible),
-                onDoubleTap: () => controller.toggle(),
+                onDoubleTap: _toggleFullScreen,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -127,7 +142,7 @@ class _PlayerOverlay extends StatelessWidget {
           decoration: const BoxDecoration(color: Color(0xB0101513)),
           child: Row(
             children: [
-              IconButton(onPressed: () => Navigator.of(context).pop(), color: Colors.white, icon: const Icon(Icons.arrow_back_rounded)),
+              IconButton(onPressed: () async { await _leaveFullScreen(); if (context.mounted) Navigator.of(context).pop(); }, color: Colors.white, icon: const Icon(Icons.arrow_back_rounded)),
               const SizedBox(width: 8),
               Expanded(child: Text(state.current?.title ?? 'Player', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16), maxLines: 1, overflow: TextOverflow.ellipsis)),
             ],
