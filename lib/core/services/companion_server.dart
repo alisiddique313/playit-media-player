@@ -16,15 +16,12 @@ class CompanionServer {
   final PlaybackController _playback;
   final _cipher = AesGcm.with256bits();
   HttpServer? _server;
-  String? _pairingCode;
   Uint8List? _pairingKey;
   Timer? _pairingExpiry;
-  final Map<String, int> _failedAttempts = <String, int>{};
   final Set<String> _usedNonces = <String>{};
   String? _deviceToken;
 
   bool get isRunning => _server != null;
-  String? get pairingCode => _pairingCode;
   int get port => _server?.port ?? 47831;
 
   List<String> get localAddresses => NetworkInterface.listSync(
@@ -49,15 +46,12 @@ class CompanionServer {
       throw StateError('Connect this PC to a network before starting pairing.');
     }
     final random = Random.secure();
-    _pairingCode = (100000 + random.nextInt(900000)).toString();
     _pairingKey = Uint8List.fromList(
       List<int>.generate(32, (_) => random.nextInt(256)),
     );
-    _failedAttempts.clear();
     _usedNonces.clear();
     _deviceToken = null;
     _pairingExpiry = Timer(const Duration(minutes: 2), () {
-      _pairingCode = null;
       _pairingKey = null;
     });
     _server = await HttpServer.bind(InternetAddress.anyIPv4, 47831, shared: false);
@@ -69,9 +63,7 @@ class CompanionServer {
     _server = null;
     _pairingExpiry?.cancel();
     _pairingExpiry = null;
-    _pairingCode = null;
     _pairingKey = null;
-    _failedAttempts.clear();
     _usedNonces.clear();
     _deviceToken = null;
   }
@@ -103,7 +95,7 @@ class CompanionServer {
         request.response.write(jsonEncode({'error': 'Invalid or replayed request'}));
         return;
       }
-      if (_usedNonces.length > 4096) _usedNonces.clear();
+      if (_usedNonces.length > 4096) _usedNonces.remove(_usedNonces.first);
 
       final key = _pairingKey;
       if (key == null) {
