@@ -19,6 +19,7 @@ enum AppSection {
   favorites,
   history,
   converter,
+  companion,
   settings,
 }
 
