@@ -24,6 +24,7 @@ class CompanionServer {
   Uint8List? _pairingKey;
   Timer? _pairingExpiry;
   final Set<String> _usedNonces = <String>{};
+  List<String> _localAddresses = <String>[];
   String? _deviceToken;
   final Map<String, Map<String, dynamic>> _conversionJobs = {};
   final Map<String, StreamSubscription<ConvertJob>> _conversionSubscriptions = {};
@@ -33,14 +34,7 @@ class CompanionServer {
   bool get isRunning => _server != null;
   int get port => _server?.port ?? 47831;
 
-  List<String> get localAddresses => NetworkInterface.listSync(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      ).expand((interface) => interface.addresses)
-          .where((address) => !address.isLoopback)
-          .map((address) => address.address)
-          .toSet()
-          .toList();
+  List<String> get localAddresses => List.unmodifiable(_localAddresses);
 
   String get pairingPayload {
     final host = localAddresses.first;
@@ -50,7 +44,17 @@ class CompanionServer {
 
   Future<void> start() async {
     if (_server != null) return;
-    final addresses = localAddresses;
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+    );
+    _localAddresses = interfaces
+        .expand((interface) => interface.addresses)
+        .where((address) => !address.isLoopback)
+        .map((address) => address.address)
+        .toSet()
+        .toList();
+    final addresses = _localAddresses;
     if (addresses.isEmpty) {
       throw StateError('Connect this PC to a network before starting pairing.');
     }
@@ -73,6 +77,7 @@ class CompanionServer {
     _pairingExpiry?.cancel();
     _pairingExpiry = null;
     _pairingKey = null;
+    _localAddresses = <String>[];
     _usedNonces.clear();
     _deviceToken = null;
     _cleanupConversions();
