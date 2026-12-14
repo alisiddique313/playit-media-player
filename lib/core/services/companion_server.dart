@@ -108,8 +108,8 @@ class CompanionServer {
       ..set('X-Content-Type-Options', 'nosniff');
 
     try {
-      if (request.contentLength > 64 * 1024 * 1024) {
-        request.response.statusCode = HttpStatus.payloadTooLarge;
+      if (request.contentLength > 80 * 1024 * 1024) {
+        request.response.statusCode = 413;
         request.response.write(jsonEncode({'error': 'Request exceeds the transfer limit'}));
         return;
       }
@@ -198,8 +198,8 @@ class CompanionServer {
         final outputFile = File(outputPath);
         if (!await outputFile.exists()) throw const FormatException('Converted file is missing');
         final outputBytes = await outputFile.readAsBytes();
-        if (outputBytes.length > 48 * 1024 * 1024) {
-          throw const FormatException('Converted output exceeds 48 MB');
+        if (outputBytes.length > 36 * 1024 * 1024) {
+          throw const FormatException('Converted output exceeds 36 MB');
         }
         await _writeEncrypted(request, {
           'filename': p.basename(outputPath),
