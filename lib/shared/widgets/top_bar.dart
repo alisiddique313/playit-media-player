@@ -107,14 +107,14 @@ class _AppTopBarState extends ConsumerState<AppTopBar> {
   }
 
   Future<void> _openFile() async {
-final result = await FilePicker.pickFiles(
-        dialogTitle: 'Open media',
+    final file = await FilePicker.pickFile(
+      dialogTitle: 'Open media',
       type: FileType.custom,
       allowedExtensions: [...MediaFormats.video, ...MediaFormats.audio],
     );
-    if (result == null) return;
+    if (file == null) return;
 
-    final path = result.files.single.path;
+    final path = file.path;
     if (path == null) {
       // On web the picker returns bytes without a file path, which the library
       // and player both need.
@@ -145,8 +145,11 @@ final result = await FilePicker.pickFiles(
   }
 
   Future<void> _openSubtitle() async {
-    final result = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: MediaFormats.subtitles.toList());
-    final path = result?.files.single.path;
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: MediaFormats.subtitles.toList(),
+    );
+    final path = file?.path;
     if (path != null) await ref.read(playbackProvider.notifier).addSubtitle(path);
   }
 

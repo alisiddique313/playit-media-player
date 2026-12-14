@@ -115,10 +115,13 @@ class _ConverterViewState extends ConsumerState<ConverterView> {
   }
 
   Future<void> _addFiles() async {
-    final result = await FilePicker.pickFiles(allowMultiple: true, type: FileType.custom, allowedExtensions: [...MediaFormats.video, ...MediaFormats.audio]);
-    if (result == null) return;
-final settings = ref.read(settingsProvider).value;
-    for (final file in result.files) {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: [...MediaFormats.video, ...MediaFormats.audio],
+    );
+    if (files.isEmpty) return;
+    final settings = ref.read(settingsProvider).value;
+    for (final file in files) {
       final input = file.path;
       if (input == null) continue;
       final outputDir = (settings?.outputDirectory.isNotEmpty ?? false) ? settings!.outputDirectory : p.dirname(input);
