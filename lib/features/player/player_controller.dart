@@ -38,6 +38,7 @@ class PlaybackState {
 
   PlaybackState copyWith({
     MediaItem? current,
+    bool clearCurrent = false,
     List<MediaItem>? queue,
     int? queueIndex,
     bool? playing,
@@ -50,7 +51,7 @@ class PlaybackState {
     bool? shuffle,
     PlaylistMode? repeat,
   }) => PlaybackState(
-        current: current ?? this.current,
+        current: clearCurrent ? null : (current ?? this.current),
         queue: queue ?? this.queue,
         queueIndex: queueIndex ?? this.queueIndex,
         playing: playing ?? this.playing,
@@ -147,6 +148,21 @@ class PlaybackController extends StateNotifier<PlaybackState> {
   Future<void> play() => player.play();
   Future<void> pause() => player.pause();
   Future<void> stop() => player.stop();
+
+  /// Stops playback and removes the mini-player from the app shell.
+  Future<void> closePlayback() async {
+    await _persistProgress(force: true);
+    await player.stop();
+    state = state.copyWith(
+      clearCurrent: true,
+      queue: const [],
+      queueIndex: -1,
+      playing: false,
+      buffering: false,
+      position: Duration.zero,
+      duration: Duration.zero,
+    );
+  }
   Future<void> seek(Duration value) => player.seek(value);
 
   Future<void> skip(Duration delta) async {

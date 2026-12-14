@@ -41,3 +41,6 @@ playit_thumbnails/
 # Common ignores
 node_modules
 .next/
+
+# Generated Windows installer output
+installer-output/
