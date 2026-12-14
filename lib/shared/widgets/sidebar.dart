@@ -15,6 +15,7 @@ class AppSidebar extends ConsumerWidget {
     (AppSection.favorites, Icons.favorite_rounded, 'Favorites'),
     (AppSection.history, Icons.history_rounded, 'History'),
     (AppSection.converter, Icons.sync_alt_rounded, 'Converter'),
+    (AppSection.companion, Icons.phonelink_rounded, 'Connect phone'),
   ];
 
   @override

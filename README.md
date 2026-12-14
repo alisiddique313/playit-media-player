@@ -54,3 +54,12 @@ Use the equivalent `flutter build macos` or `flutter build linux` command for ot
 - `lib/core/state`: Riverpod providers and controllers
 - `lib/features`: home, library, player, playlists, history, converter, settings, and shell
 - `lib/shared`: reusable models and widgets
+
+
+## Mobile companion pairing
+- Open **Connect phone** in Windows and scan its QR code from Playit Mobile on the same trusted Wi-Fi.
+- The QR contains a cryptographically random 256-bit secret; the secret is not sent as plaintext over the LAN.
+- Pairing, remote commands, and playback status use AES-256-GCM application-layer encryption.
+- Requests use fresh nonces and the desktop rejects recently replayed request nonces. The paired token is revocable; stopping the server revokes access.
+- The local IP address and traffic timing remain visible. The local HTTP endpoint is not server-authenticated, so use a trusted private network and do not forward the port to the internet.
+- Build and test both Windows and Android apps before relying on this feature.

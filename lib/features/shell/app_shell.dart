@@ -8,6 +8,7 @@ import '../../shared/widgets/sidebar.dart';
 import '../../shared/widgets/window_title_bar.dart';
 import '../../shared/widgets/top_bar.dart';
 import '../converter/converter_view.dart';
+import '../companion/companion_view.dart';
 import '../history/history_view.dart';
 import '../home/home_view.dart';
 import '../library/media_collection_view.dart';
@@ -101,6 +102,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         AppSection.favorites => MediaCollectionView(title: 'Favorites', subtitle: 'The media you love', items: ref.watch(favoritesProvider), emptyIcon: Icons.favorite_border_rounded, emptyTitle: 'No favorites yet'),
         AppSection.history => const HistoryView(),
         AppSection.converter => const ConverterView(),
+        AppSection.companion => const CompanionView(),
         AppSection.settings => const SettingsView(),
       };
 }
