@@ -2,20 +2,26 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
 
 import '../../features/player/player_controller.dart';
 
-/// LAN-only companion API. Pairing is enabled only while the user opens the
-/// Companion screen. A one-time code is exchanged for a revocable bearer token.
+/// LAN transport with application-layer AES-256-GCM encryption.
+/// The 256-bit pairing key is delivered only in the locally displayed QR code.
 class CompanionServer {
   CompanionServer(this._playback);
 
   final PlaybackController _playback;
+  final _cipher = AesGcm.with256bits();
   HttpServer? _server;
   String? _pairingCode;
+  Uint8List? _pairingKey;
   Timer? _pairingExpiry;
   final Map<String, int> _failedAttempts = <String, int>{};
-  final Set<String> _tokens = <String>{};
+  final Set<String> _usedNonces = <String>{};
+  String? _deviceToken;
 
   bool get isRunning => _server != null;
   String? get pairingCode => _pairingCode;
@@ -24,22 +30,36 @@ class CompanionServer {
   List<String> get localAddresses => NetworkInterface.listSync(
         type: InternetAddressType.IPv4,
         includeLoopback: false,
-      ).expand((interface) => interface.addresses).map((address) => address.address).toSet().toList();
+      ).expand((interface) => interface.addresses)
+          .where((address) => !address.isLoopback)
+          .map((address) => address.address)
+          .toSet()
+          .toList();
 
   String get pairingPayload {
     final host = localAddresses.first;
-    return 'playit://pair?host=$host&port=$port&code=$_pairingCode';
+    final key = base64UrlEncode(_pairingKey!).replaceAll('=', '');
+    return 'playit://pair?host=$host&port=$port&key=$key';
   }
 
   Future<void> start() async {
     if (_server != null) return;
-    _pairingCode = (100000 + Random.secure().nextInt(900000)).toString();
-    _failedAttempts.clear();
-    if (localAddresses.isEmpty) {
-      _pairingCode = null;
+    final addresses = localAddresses;
+    if (addresses.isEmpty) {
       throw StateError('Connect this PC to a network before starting pairing.');
     }
-    _pairingExpiry = Timer(const Duration(minutes: 2), () => _pairingCode = null);
+    final random = Random.secure();
+    _pairingCode = (100000 + random.nextInt(900000)).toString();
+    _pairingKey = Uint8List.fromList(
+      List<int>.generate(32, (_) => random.nextInt(256)),
+    );
+    _failedAttempts.clear();
+    _usedNonces.clear();
+    _deviceToken = null;
+    _pairingExpiry = Timer(const Duration(minutes: 2), () {
+      _pairingCode = null;
+      _pairingKey = null;
+    });
     _server = await HttpServer.bind(InternetAddress.anyIPv4, 47831, shared: false);
     _server!.listen(_handle, onError: (_) {});
   }
@@ -50,80 +70,134 @@ class CompanionServer {
     _pairingExpiry?.cancel();
     _pairingExpiry = null;
     _pairingCode = null;
+    _pairingKey = null;
     _failedAttempts.clear();
-    _tokens.clear();
+    _usedNonces.clear();
+    _deviceToken = null;
   }
 
-  void revokeAllDevices() => _tokens.clear();
+  void revokeAllDevices() {
+    _deviceToken = null;
+  }
 
   Future<void> _handle(HttpRequest request) async {
-    request.response.headers.contentType = ContentType.json;
     request.response.headers
+      ..contentType = ContentType.json
       ..set(HttpHeaders.cacheControlHeader, 'no-store')
       ..set('X-Content-Type-Options', 'nosniff');
 
     try {
-      if (request.method == 'POST' && request.uri.path == '/api/pair') {
-        final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, dynamic>;
-        final supplied = body['code']?.toString() ?? '';
-        final remote = request.connectionInfo?.remoteAddress.address ?? 'unknown';
-        final attempts = _failedAttempts[remote] ?? 0;
-        if (attempts >= 5) {
-          request.response.statusCode = HttpStatus.tooManyRequests;
-          request.response.write(jsonEncode({'error': 'Too many pairing attempts. Restart pairing on the PC.'}));
-        } else if (_pairingCode == null || supplied != _pairingCode) {
-          _failedAttempts[remote] = attempts + 1;
+      if (request.method != 'POST' ||
+          !const {'/api/pair', '/api/state', '/api/control', '/api/revoke'}
+              .contains(request.uri.path)) {
+        request.response.statusCode = HttpStatus.notFound;
+        request.response.write(jsonEncode({'error': 'Not found'}));
+        return;
+      }
+
+      final envelope = jsonDecode(await utf8.decoder.bind(request).join())
+          as Map<String, dynamic>;
+      final nonceText = envelope['nonce']?.toString() ?? '';
+      if (nonceText.isEmpty || !_usedNonces.add(nonceText)) {
+        request.response.statusCode = HttpStatus.unauthorized;
+        request.response.write(jsonEncode({'error': 'Invalid or replayed request'}));
+        return;
+      }
+      if (_usedNonces.length > 4096) _usedNonces.clear();
+
+      final key = _pairingKey;
+      if (key == null) {
+        request.response.statusCode = HttpStatus.unauthorized;
+        request.response.write(jsonEncode({'error': 'Pairing session expired'}));
+        return;
+      }
+      final body = await _decrypt(envelope, key);
+      if (request.uri.path == '/api/pair') {
+        if (_deviceToken != null || body['type'] != 'pair') {
           request.response.statusCode = HttpStatus.unauthorized;
-          request.response.write(jsonEncode({'error': 'Invalid or expired pairing code'}));
-        } else {
-          _pairingExpiry?.cancel();
-          _pairingCode = null; // one-time use
-          final token = _randomToken();
-          _tokens.add(token);
-          request.response.write(jsonEncode({'token': token, 'name': 'Playit Desktop'}));
+          request.response.write(jsonEncode({'error': 'Pairing is unavailable'}));
+          return;
         }
-      } else if (!_authorized(request)) {
+        _pairingExpiry?.cancel();
+        _pairingCode = null;
+        _pairingKey = key;
+        _deviceToken = _randomToken();
+        await _writeEncrypted(request, {
+          'token': _deviceToken,
+          'name': 'Playit Desktop',
+        }, key);
+        return;
+      }
+
+      if (_deviceToken == null || body['token'] != _deviceToken) {
         request.response.statusCode = HttpStatus.unauthorized;
         request.response.write(jsonEncode({'error': 'Authentication required'}));
-      } else if (request.method == 'GET' && request.uri.path == '/api/state') {
+        return;
+      }
+
+      if (request.uri.path == '/api/state') {
         final state = _playback.state;
-        request.response.write(jsonEncode({
+        await _writeEncrypted(request, {
           'connected': true,
           'playing': state.playing,
           'title': state.current?.title,
           'positionMs': state.position.inMilliseconds,
           'durationMs': state.duration.inMilliseconds,
           'volume': state.volume,
-        }));
-      } else if (request.method == 'POST' && request.uri.path == '/api/control') {
-        final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, dynamic>;
+        }, key);
+      } else if (request.uri.path == '/api/control') {
         await _runCommand(body);
-        request.response.write(jsonEncode({'ok': true}));
-      } else if (request.method == 'POST' && request.uri.path == '/api/revoke') {
-        final auth = request.headers.value(HttpHeaders.authorizationHeader)!;
-        _tokens.remove(auth.substring(7));
-        request.response.write(jsonEncode({'ok': true}));
-      } else {
-        request.response.statusCode = HttpStatus.notFound;
-        request.response.write(jsonEncode({'error': 'Not found'}));
+        await _writeEncrypted(request, {'ok': true}, key);
+      } else if (request.uri.path == '/api/revoke') {
+        _deviceToken = null;
+        await _writeEncrypted(request, {'ok': true}, key);
       }
     } catch (_) {
       request.response.statusCode = HttpStatus.badRequest;
-      request.response.write(jsonEncode({'error': 'Invalid request'}));
+      request.response.write(jsonEncode({'error': 'Invalid encrypted request'}));
     } finally {
       await request.response.close();
     }
   }
 
-  bool _authorized(HttpRequest request) {
-    final value = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
-    if (!value.startsWith('Bearer ')) return false;
-    return _tokens.contains(value.substring(7));
+  Future<Map<String, dynamic>> _decrypt(
+    Map<String, dynamic> envelope,
+    List<int> key,
+  ) async {
+    final nonce = base64Url.decode(base64Url.normalize(envelope['nonce'] as String));
+    final combined = base64Url.decode(
+      base64Url.normalize(envelope['ciphertext'] as String),
+    );
+    if (nonce.length != 12 || combined.length < 16) {
+      throw const FormatException('Invalid encrypted envelope');
+    }
+    final box = SecretBox(
+      combined.sublist(0, combined.length - 16),
+      nonce: nonce,
+      mac: Mac(combined.sublist(combined.length - 16)),
+    );
+    final clear = await _cipher.decrypt(box, secretKey: SecretKey(key));
+    return jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+  }
+
+  Future<void> _writeEncrypted(
+    HttpRequest request,
+    Map<String, dynamic> value,
+    List<int> key,
+  ) async {
+    final box = await _cipher.encrypt(
+      utf8.encode(jsonEncode(value)),
+      secretKey: SecretKey(key),
+    );
+    final combined = <int>[...box.cipherText, ...box.mac.bytes];
+    request.response.write(jsonEncode({
+      'nonce': base64UrlEncode(box.nonce).replaceAll('=', ''),
+      'ciphertext': base64UrlEncode(combined).replaceAll('=', ''),
+    }));
   }
 
   Future<void> _runCommand(Map<String, dynamic> body) async {
-    final action = body['action']?.toString();
-    switch (action) {
+    switch (body['action']?.toString()) {
       case 'play': await _playback.play(); break;
       case 'pause': await _playback.pause(); break;
       case 'toggle': await _playback.toggle(); break;
@@ -132,19 +206,23 @@ class CompanionServer {
       case 'stop': await _playback.stop(); break;
       case 'seek':
         final ms = (body['positionMs'] as num?)?.toInt();
-        if (ms != null) await _playback.seek(Duration(milliseconds: ms.clamp(0, 7 * 24 * 60 * 60 * 1000).toInt()));
+        if (ms != null) {
+          await _playback.seek(Duration(
+            milliseconds: ms.clamp(0, 7 * 24 * 60 * 60 * 1000).toInt(),
+          ));
+        }
         break;
       case 'volume':
         final value = (body['value'] as num?)?.toDouble();
-        if (value != null) await _playback.setVolume(value.clamp(0, 100).toDouble());
+        if (value != null) {
+          await _playback.setVolume(value.clamp(0, 100).toDouble());
+        }
         break;
       default: throw const FormatException('Unknown command');
     }
   }
 
-  String _randomToken() {
-    final random = Random.secure();
-    return List<int>.generate(32, (_) => random.nextInt(256))
-        .map((value) => value.toRadixString(16).padLeft(2, '0')).join();
-  }
+  String _randomToken() => List<int>.generate(32, (_) => Random.secure().nextInt(256))
+      .map((value) => value.toRadixString(16).padLeft(2, '0'))
+      .join();
 }
