@@ -13,6 +13,8 @@ class CompanionServer {
   final PlaybackController _playback;
   HttpServer? _server;
   String? _pairingCode;
+  Timer? _pairingExpiry;
+  final Map<String, int> _failedAttempts = <String, int>{};
   final Set<String> _tokens = <String>{};
 
   bool get isRunning => _server != null;
@@ -32,6 +34,8 @@ class CompanionServer {
   Future<void> start() async {
     if (_server != null) return;
     _pairingCode = (100000 + Random.secure().nextInt(900000)).toString();
+    _failedAttempts.clear();
+    _pairingExpiry = Timer(const Duration(minutes: 2), () => _pairingCode = null);
     _server = await HttpServer.bind(InternetAddress.anyIPv4, 47831, shared: false);
     _server!.listen(_handle, onError: (_) {});
   }
@@ -39,7 +43,10 @@ class CompanionServer {
   Future<void> stop() async {
     await _server?.close(force: true);
     _server = null;
+    _pairingExpiry?.cancel();
+    _pairingExpiry = null;
     _pairingCode = null;
+    _failedAttempts.clear();
     _tokens.clear();
   }
 
@@ -55,10 +62,17 @@ class CompanionServer {
       if (request.method == 'POST' && request.uri.path == '/api/pair') {
         final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, dynamic>;
         final supplied = body['code']?.toString() ?? '';
-        if (_pairingCode == null || supplied != _pairingCode) {
+        final remote = request.connectionInfo?.remoteAddress.address ?? 'unknown';
+        final attempts = _failedAttempts[remote] ?? 0;
+        if (attempts >= 5) {
+          request.response.statusCode = HttpStatus.tooManyRequests;
+          request.response.write(jsonEncode({'error': 'Too many pairing attempts. Restart pairing on the PC.'}));
+        } else if (_pairingCode == null || supplied != _pairingCode) {
+          _failedAttempts[remote] = attempts + 1;
           request.response.statusCode = HttpStatus.unauthorized;
           request.response.write(jsonEncode({'error': 'Invalid or expired pairing code'}));
         } else {
+          _pairingExpiry?.cancel();
           _pairingCode = null; // one-time use
           final token = _randomToken();
           _tokens.add(token);
