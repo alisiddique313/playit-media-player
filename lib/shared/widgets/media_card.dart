@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/state/providers.dart';
 import '../../core/utils/formatters.dart';
 import '../../features/player/player_controller.dart';
+import '../../features/player/player_screen.dart';
 import '../models/media_item.dart';
 
 class MediaCard extends ConsumerWidget {
@@ -21,7 +22,16 @@ class MediaCard extends ConsumerWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => ref.read(playbackProvider.notifier).open(item),
+        onTap: () async {
+          final controller = ref.read(playbackProvider.notifier);
+          await controller.open(item);
+          if (!context.mounted) return;
+          if (item.kind == MediaKind.video) {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const PlayerScreen()),
+            );
+          }
+        },
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

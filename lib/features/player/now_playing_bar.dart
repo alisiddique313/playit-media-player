@@ -150,6 +150,11 @@ class _VolumeAndExpand extends StatelessWidget {
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlayerScreen())),
           icon: const Icon(Icons.open_in_full_rounded, size: 20),
         ),
+        IconButton(
+          tooltip: 'Close player and stop playback',
+          onPressed: controller.closePlayback,
+          icon: const Icon(Icons.close_rounded, size: 20),
+        ),
       ],
     );
   }
