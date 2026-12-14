@@ -20,6 +20,7 @@ class CompanionServer {
   Timer? _pairingExpiry;
   final Set<String> _usedNonces = <String>{};
   String? _deviceToken;
+  final Map<String, Map<String, dynamic>> _conversionJobs = {};
 
   bool get isRunning => _server != null;
   int get port => _server?.port ?? 47831;
@@ -135,6 +136,7 @@ class CompanionServer {
           'positionMs': state.position.inMilliseconds,
           'durationMs': state.duration.inMilliseconds,
           'volume': state.volume,
+          'conversionJobs': _conversionJobs.values.map((job) => Map<String, dynamic>.from(job)..remove('outputBase64')).toList(),
         }, key);
       } else if (request.uri.path == '/api/control') {
         await _runCommand(body);
@@ -197,6 +199,14 @@ class CompanionServer {
       case 'next': await _playback.next(); break;
       case 'previous': await _playback.previous(); break;
       case 'stop': await _playback.stop(); break;
+      case 'seek':
+        final ms = (body['positionMs'] as num?)?.toInt();
+        if (ms != null) await _playback.seek(Duration(milliseconds: ms.clamp(0, 604800000).toInt()));
+        break;
+      case 'volume':
+        final value = (body['value'] as num?)?.toDouble();
+        if (value != null) await _playback.setVolume(value.clamp(0, 100).toDouble());
+        break;
       case 'seek':
         final ms = (body['positionMs'] as num?)?.toInt();
         if (ms != null) {
