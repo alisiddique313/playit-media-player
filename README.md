@@ -63,3 +63,9 @@ Use the equivalent `flutter build macos` or `flutter build linux` command for ot
 - Requests use fresh nonces and the desktop rejects recently replayed request nonces. The paired token is revocable; stopping the server revokes access.
 - The local IP address and traffic timing remain visible. The local HTTP endpoint is not server-authenticated, so use a trusted private network and do not forward the port to the internet.
 - Build and test both Windows and Android apps before relying on this feature.
+
+## Mobile remote controls and conversion
+
+The optional Windows companion exposes authenticated encrypted commands for play/pause, previous/next, stop, seek, and volume. The companion also accepts a media file from the paired Android app, runs it through the existing FFmpeg service, reports job progress, and returns the converted result over the encrypted channel.
+
+The initial mobile transfer limit is 36 MB for input and output. Files are staged in the operating system temporary directory and removed after result retrieval, cancellation, revocation, or server shutdown. This is a LAN prototype: payloads use AES-256-GCM, but HTTP does not authenticate the desktop endpoint. Use trusted private Wi-Fi only; never port-forward the companion service. Build and validate both platforms before production use.
