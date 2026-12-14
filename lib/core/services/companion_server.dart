@@ -2,6 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:path/path.dart' as p;
+
+import '../../core/constants/formats.dart';
+import '../../core/services/ffmpeg_service.dart';
+import '../../shared/models/convert_job.dart';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -21,6 +26,9 @@ class CompanionServer {
   final Set<String> _usedNonces = <String>{};
   String? _deviceToken;
   final Map<String, Map<String, dynamic>> _conversionJobs = {};
+  final Map<String, StreamSubscription<ConvertJob>> _conversionSubscriptions = {};
+  final Map<String, Directory> _conversionDirectories = {};
+  final FfmpegService _ffmpeg = FfmpegService();
 
   bool get isRunning => _server != null;
   int get port => _server?.port ?? 47831;
@@ -81,7 +89,7 @@ class CompanionServer {
 
     try {
       if (request.method != 'POST' ||
-          !const {'/api/pair', '/api/state', '/api/control', '/api/revoke'}
+          !const {'/api/pair', '/api/state', '/api/control', '/api/revoke', '/api/convert/start', '/api/convert/status', '/api/convert/cancel', '/api/convert/result'}
               .contains(request.uri.path)) {
         request.response.statusCode = HttpStatus.notFound;
         request.response.write(jsonEncode({'error': 'Not found'}));
@@ -141,6 +149,41 @@ class CompanionServer {
       } else if (request.uri.path == '/api/control') {
         await _runCommand(body);
         await _writeEncrypted(request, {'ok': true}, key);
+      } else if (request.uri.path == '/api/convert/start') {
+        final result = await _startRemoteConversion(body);
+        await _writeEncrypted(request, result, key);
+      } else if (request.uri.path == '/api/convert/status') {
+        final id = body['jobId']?.toString() ?? '';
+        final job = _conversionJobs[id];
+        if (job == null) throw const FormatException('Conversion job not found');
+        await _writeEncrypted(request, Map<String, dynamic>.from(job)..remove('outputPath'), key);
+      } else if (request.uri.path == '/api/convert/cancel') {
+        final id = body['jobId']?.toString() ?? '';
+        _ffmpeg.cancel(id);
+        await _conversionSubscriptions.remove(id)?.cancel();
+        _conversionJobs[id] = {...?_conversionJobs[id], 'status': 'cancelled', 'message': 'Cancelled'};
+        await _writeEncrypted(request, {'ok': true}, key);
+      } else if (request.uri.path == '/api/convert/result') {
+        final id = body['jobId']?.toString() ?? '';
+        final job = _conversionJobs[id];
+        final outputPath = job?['outputPath']?.toString();
+        if (job == null || job['status'] != 'completed' || outputPath == null) {
+          throw const FormatException('Converted file is not ready');
+        }
+        final outputFile = File(outputPath);
+        if (!await outputFile.exists()) throw const FormatException('Converted file is missing');
+        final outputBytes = await outputFile.readAsBytes();
+        if (outputBytes.length > 48 * 1024 * 1024) {
+          throw const FormatException('Converted output exceeds 48 MB');
+        }
+        await _writeEncrypted(request, {
+          'filename': p.basename(outputPath),
+          'dataBase64': base64Encode(outputBytes),
+          'sizeBytes': outputBytes.length,
+        }, key);
+        await _conversionSubscriptions.remove(id)?.cancel();
+        await _conversionDirectories.remove(id)?.delete(recursive: true);
+        _conversionJobs.remove(id);
       } else if (request.uri.path == '/api/revoke') {
         _deviceToken = null;
         _pairingKey = null;
@@ -153,6 +196,63 @@ class CompanionServer {
     } finally {
       await request.response.close();
     }
+  }
+
+  Future<Map<String, dynamic>> _startRemoteConversion(Map<String, dynamic> body) async {
+    final filename = body['filename']?.toString() ?? 'mobile_media';
+    final extension = p.extension(filename).replaceFirst('.', '').toLowerCase();
+    final format = body['format']?.toString().toLowerCase() ?? '';
+    final codec = body['codec']?.toString() ?? 'H.264';
+    final encoded = body['dataBase64']?.toString() ?? '';
+    if (!MediaFormats.isMedia(filename) ||
+        (!MediaFormats.conversionAudio.contains(format) && !MediaFormats.conversionVideo.contains(format)) ||
+        !MediaFormats.videoCodecs.contains(codec) ||
+        encoded.isEmpty || encoded.length > 48 * 1024 * 1024) {
+      throw const FormatException('Unsupported media or conversion settings');
+    }
+    final bytes = base64Decode(encoded);
+    if (bytes.isEmpty || bytes.length > 36 * 1024 * 1024) {
+      throw const FormatException('Input file must be 36 MB or smaller');
+    }
+    final id = _randomToken().substring(0, 24);
+    final directory = await Directory.systemTemp.createTemp('playit-remote-convert-');
+    _conversionDirectories[id] = directory;
+    final input = File(p.join(directory.path, 'input.$extension'));
+    final output = p.join(directory.path, 'output.$format');
+    await input.writeAsBytes(bytes, flush: true);
+    final job = ConvertJob(
+      id: id,
+      inputPath: input.path,
+      outputPath: output,
+      format: format,
+      codec: codec,
+      status: ConvertStatus.queued,
+    );
+    _conversionJobs[id] = {
+      'jobId': id,
+      'filename': p.basenameWithoutExtension(filename),
+      'format': format,
+      'status': 'queued',
+      'progress': 0.0,
+      'message': 'Queued on Windows',
+      'outputPath': output,
+    };
+    final subscription = _ffmpeg.convert(job).listen((updated) {
+      _conversionJobs[id] = {
+        ...?_conversionJobs[id],
+        'status': updated.status.name,
+        'progress': updated.progress,
+        'message': updated.message ?? updated.status.name,
+      };
+    }, onError: (Object error) {
+      _conversionJobs[id] = {
+        ...?_conversionJobs[id],
+        'status': 'failed',
+        'message': error.toString(),
+      };
+    });
+    _conversionSubscriptions[id] = subscription;
+    return {'jobId': id, 'status': 'queued'};
   }
 
   Future<Map<String, dynamic>> _decrypt(
