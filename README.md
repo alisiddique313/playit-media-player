@@ -54,3 +54,11 @@ Use the equivalent `flutter build macos` or `flutter build linux` command for ot
 - `lib/core/state`: Riverpod providers and controllers
 - `lib/features`: home, library, player, playlists, history, converter, settings, and shell
 - `lib/shared`: reusable models and widgets
+
+
+## Mobile companion pairing
+- Open **Connect phone** in the Windows app and start a temporary QR pairing session.
+- Pairing code expires after two minutes and is single-use; failed attempts are rate-limited.
+- The phone receives a bearer token stored in Android secure storage. Stopping the desktop session revokes all tokens.
+- Remote controls: play/pause, previous/next, stop, seek, volume, and playback status.
+- The initial LAN transport uses HTTP. Use only on a trusted private network; traffic can be observed by another device on that network. TLS/certificate pinning is required before using this feature on untrusted networks or over the internet.
