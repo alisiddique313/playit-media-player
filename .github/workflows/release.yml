@@ -66,8 +66,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "v${{ steps.app-version.outputs.version }}"
-          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $releaseTags = gh release list --repo $env:GITHUB_REPOSITORY --json tagName --jq ".[].tagName"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not query GitHub Releases."
+          }
+          if ($releaseTags -contains $tag) {
             "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             Write-Host "Release $tag already exists; this push will only build the app."
           } else {
