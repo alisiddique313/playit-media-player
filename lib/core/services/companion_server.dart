@@ -225,6 +225,8 @@ class CompanionServer {
   }
 
   Future<Map<String, dynamic>> _startRemoteConversion(Map<String, dynamic> body) async {
+    final activeJobs = _conversionJobs.values.where((job) => job['status'] == 'queued' || job['status'] == 'running').length;
+    if (activeJobs >= 2) throw const FormatException('Only two remote conversions can run at once');
     final filename = body['filename']?.toString() ?? 'mobile_media';
     final extension = p.extension(filename).replaceFirst('.', '').toLowerCase();
     final format = body['format']?.toString().toLowerCase() ?? '';
