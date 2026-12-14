@@ -75,10 +75,30 @@ class CompanionServer {
     _pairingKey = null;
     _usedNonces.clear();
     _deviceToken = null;
+    _cleanupConversions();
   }
 
   void revokeAllDevices() {
     _deviceToken = null;
+    _pairingKey = null;
+    _pairingExpiry?.cancel();
+    _pairingExpiry = null;
+    _cleanupConversions();
+  }
+
+  void _cleanupConversions() {
+    for (final subscription in _conversionSubscriptions.values) {
+      unawaited(subscription.cancel());
+    }
+    for (final id in _conversionSubscriptions.keys.toList()) {
+      _ffmpeg.cancel(id);
+    }
+    _conversionSubscriptions.clear();
+    _conversionJobs.clear();
+    for (final directory in _conversionDirectories.values) {
+      unawaited(directory.delete(recursive: true).catchError((_) => directory));
+    }
+    _conversionDirectories.clear();
   }
 
   Future<void> _handle(HttpRequest request) async {
@@ -88,6 +108,11 @@ class CompanionServer {
       ..set('X-Content-Type-Options', 'nosniff');
 
     try {
+      if (request.contentLength > 64 * 1024 * 1024) {
+        request.response.statusCode = HttpStatus.payloadTooLarge;
+        request.response.write(jsonEncode({'error': 'Request exceeds the transfer limit'}));
+        return;
+      }
       if (request.method != 'POST' ||
           !const {'/api/pair', '/api/state', '/api/control', '/api/revoke', '/api/convert/start', '/api/convert/status', '/api/convert/cancel', '/api/convert/result'}
               .contains(request.uri.path)) {
