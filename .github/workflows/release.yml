@@ -28,6 +28,23 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # FFmpegKit's Windows CMake script extracts a nested ZIP into its plugin
+      # directory. Windows CMake refuses to extract through Flutter's plugin symlink,
+      # so materialize this one plugin as a real directory before configuring CMake.
+      - name: Materialize FFmpegKit Windows plugin
+        shell: pwsh
+        run: |
+          $pluginPath = Join-Path $PWD "windows/flutter/ephemeral/.plugin_symlinks/ffmpeg_kit_flutter_new"
+          if (Test-Path $pluginPath) {
+            $pluginItem = Get-Item $pluginPath -Force
+            if ($pluginItem.LinkType -eq "SymbolicLink") {
+              $pluginTarget = (Resolve-Path $pluginPath).Path
+              Remove-Item $pluginPath -Force
+              New-Item -ItemType Directory -Path $pluginPath | Out-Null
+              Copy-Item -Path (Join-Path $pluginTarget "*") -Destination $pluginPath -Recurse -Force
+            }
+          }
+
       - name: Build Windows release
         run: flutter build windows --release
 

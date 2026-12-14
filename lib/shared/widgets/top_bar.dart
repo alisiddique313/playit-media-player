@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/formats.dart';
 import '../../core/state/providers.dart';
 import '../../features/player/player_controller.dart';
+import '../../features/player/player_screen.dart';
+import '../../shared/models/media_item.dart';
 
 class AppTopBar extends ConsumerStatefulWidget {
   const AppTopBar({super.key});
@@ -130,6 +132,11 @@ final result = await FilePicker.pickFiles(
 
     final item = await ref.read(libraryProvider.notifier).addSingleFile(path);
     await ref.read(playbackProvider.notifier).open(item);
+    if (item.kind == MediaKind.video && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const PlayerScreen()),
+      );
+    }
   }
 
   Future<void> _openFolder() async {
