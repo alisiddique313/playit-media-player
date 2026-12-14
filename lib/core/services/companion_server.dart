@@ -35,6 +35,10 @@ class CompanionServer {
     if (_server != null) return;
     _pairingCode = (100000 + Random.secure().nextInt(900000)).toString();
     _failedAttempts.clear();
+    if (localAddresses.isEmpty) {
+      _pairingCode = null;
+      throw StateError('Connect this PC to a network before starting pairing.');
+    }
     _pairingExpiry = Timer(const Duration(minutes: 2), () => _pairingCode = null);
     _server = await HttpServer.bind(InternetAddress.anyIPv4, 47831, shared: false);
     _server!.listen(_handle, onError: (_) {});
@@ -128,7 +132,7 @@ class CompanionServer {
       case 'stop': await _playback.stop(); break;
       case 'seek':
         final ms = (body['positionMs'] as num?)?.toInt();
-        if (ms != null) await _playback.seek(Duration(milliseconds: ms.clamp(0, 7 * 24 * 60 * 60 * 1000)));
+        if (ms != null) await _playback.seek(Duration(milliseconds: ms.clamp(0, 7 * 24 * 60 * 60 * 1000).toInt()));
         break;
       case 'volume':
         final value = (body['value'] as num?)?.toDouble();
