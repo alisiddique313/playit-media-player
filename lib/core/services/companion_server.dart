@@ -213,6 +213,7 @@ class CompanionServer {
         _deviceToken = null;
         _pairingKey = null;
         _pairingExpiry?.cancel();
+        _cleanupConversions();
         await _writeEncrypted(request, {'ok': true}, key);
       }
     } catch (_) {
@@ -324,14 +325,6 @@ class CompanionServer {
       case 'next': await _playback.next(); break;
       case 'previous': await _playback.previous(); break;
       case 'stop': await _playback.stop(); break;
-      case 'seek':
-        final ms = (body['positionMs'] as num?)?.toInt();
-        if (ms != null) await _playback.seek(Duration(milliseconds: ms.clamp(0, 604800000).toInt()));
-        break;
-      case 'volume':
-        final value = (body['value'] as num?)?.toDouble();
-        if (value != null) await _playback.setVolume(value.clamp(0, 100).toDouble());
-        break;
       case 'seek':
         final ms = (body['positionMs'] as num?)?.toInt();
         if (ms != null) {
