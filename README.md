@@ -57,8 +57,9 @@ Use the equivalent `flutter build macos` or `flutter build linux` command for ot
 
 
 ## Mobile companion pairing
-- Open **Connect phone** in the Windows app and start a temporary QR pairing session.
-- Pairing code expires after two minutes and is single-use; failed attempts are rate-limited.
-- The phone receives a bearer token stored in Android secure storage. Stopping the desktop session revokes all tokens.
-- Remote controls: play/pause, previous/next, stop, seek, volume, and playback status.
-- The initial LAN transport uses HTTP. Use only on a trusted private network; traffic can be observed by another device on that network. TLS/certificate pinning is required before using this feature on untrusted networks or over the internet.
+- Open **Connect phone** in Windows and scan its QR code from Playit Mobile on the same trusted Wi-Fi.
+- The QR contains a cryptographically random 256-bit secret; the secret is not sent as plaintext over the LAN.
+- Pairing, remote commands, and playback status use AES-256-GCM application-layer encryption.
+- Requests use fresh nonces and the desktop rejects recently replayed request nonces. The paired token is revocable; stopping the server revokes access.
+- The local IP address and traffic timing remain visible. The local HTTP endpoint is not server-authenticated, so use a trusted private network and do not forward the port to the internet.
+- Build and test both Windows and Android apps before relying on this feature.
