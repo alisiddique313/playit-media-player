@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -38,7 +40,7 @@ class _CompanionViewState extends ConsumerState<CompanionView> {
 
   @override
   void dispose() {
-    _server?.stop();
+    unawaited(_server?.stop());
     super.dispose();
   }
 
