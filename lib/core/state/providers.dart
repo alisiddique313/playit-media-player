@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/app_database.dart';
@@ -134,8 +136,26 @@ class LibraryController
   Future<void> refresh() async {
     try {
       final media = await _repo.allMedia();
+      final availableMedia = <MediaItem>[];
 
-      state = AsyncValue.data(media);
+      for (final item in media) {
+        try {
+          final fileExists = await File(item.path).exists();
+
+          if (fileExists) {
+            availableMedia.add(item);
+          } else {
+            // Remove only the stale database entry. Never delete the user's file.
+            await _repo.remove(item.id);
+          }
+        } on FileSystemException {
+          // If the path cannot be checked (for example, a permission issue),
+          // keep the library entry rather than deleting it incorrectly.
+          availableMedia.add(item);
+        }
+      }
+
+      state = AsyncValue.data(availableMedia);
     } catch (error, stackTrace) {
       state = AsyncValue.error(
         error,
