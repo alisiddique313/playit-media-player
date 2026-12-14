@@ -111,7 +111,6 @@ class CompanionServer {
           return;
         }
         _pairingExpiry?.cancel();
-        _pairingCode = null;
         _pairingKey = key;
         _deviceToken = _randomToken();
         await _writeEncrypted(request, {
@@ -142,6 +141,8 @@ class CompanionServer {
         await _writeEncrypted(request, {'ok': true}, key);
       } else if (request.uri.path == '/api/revoke') {
         _deviceToken = null;
+        _pairingKey = null;
+        _pairingExpiry?.cancel();
         await _writeEncrypted(request, {'ok': true}, key);
       }
     } catch (_) {
