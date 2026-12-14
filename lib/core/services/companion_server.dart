@@ -96,7 +96,7 @@ class CompanionServer {
     _conversionSubscriptions.clear();
     _conversionJobs.clear();
     for (final directory in _conversionDirectories.values) {
-      unawaited(directory.delete(recursive: true).catchError((_) => directory));
+      unawaited(directory.delete(recursive: true).then<void>((_) {}).catchError((_) {}));
     }
     _conversionDirectories.clear();
   }
