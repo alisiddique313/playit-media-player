@@ -77,7 +77,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       duration: const Duration(milliseconds: 180),
                       child: IgnorePointer(
                         ignoring: !_controlsVisible,
-                        child: _PlayerOverlay(state: state, controller: controller),
+                        child: _PlayerOverlay(
+                          state: state,
+                          controller: controller,
+                          onBack: () async {
+                            await _leaveFullScreen();
+                            if (context.mounted) Navigator.of(context).pop();
+                          },
+                        ),
                       ),
                     ),
                   ],
@@ -120,21 +127,26 @@ class _AudioBackdrop extends StatelessWidget {
 }
 
 class _PlayerOverlay extends StatelessWidget {
-  const _PlayerOverlay({required this.state, required this.controller});
+  const _PlayerOverlay({
+    required this.state,
+    required this.controller,
+    required this.onBack,
+  });
   final PlaybackState state;
   final PlaybackController controller;
+  final Future<void> Function() onBack;
 
   @override
   Widget build(BuildContext context) {
- final max = state.duration.inMilliseconds
-      .toDouble()
-      .clamp(1.0, double.infinity)
-      .toDouble();
+    final max = state.duration.inMilliseconds
+        .toDouble()
+        .clamp(1.0, double.infinity)
+        .toDouble();
 
-  final value = state.position.inMilliseconds
-      .toDouble()
-      .clamp(0.0, max)
-      .toDouble();
+    final value = state.position.inMilliseconds
+        .toDouble()
+        .clamp(0.0, max)
+        .toDouble();
     return Column(
       children: [
         Container(
@@ -142,7 +154,11 @@ class _PlayerOverlay extends StatelessWidget {
           decoration: const BoxDecoration(color: Color(0xB0101513)),
           child: Row(
             children: [
-              IconButton(onPressed: () async { await _leaveFullScreen(); if (context.mounted) Navigator.of(context).pop(); }, color: Colors.white, icon: const Icon(Icons.arrow_back_rounded)),
+              IconButton(
+                onPressed: () => onBack(),
+                color: Colors.white,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
               const SizedBox(width: 8),
               Expanded(child: Text(state.current?.title ?? 'Player', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16), maxLines: 1, overflow: TextOverflow.ellipsis)),
             ],
