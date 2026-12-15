@@ -20,7 +20,7 @@ class CompanionServer {
 
   final PlaybackController _playback;
   final _cipher = AesGcm.with256bits();
-  HttpServer? _server;
+  final List<HttpServer> _servers = <HttpServer>[];
   Uint8List? _pairingKey;
   Timer? _pairingExpiry;
   final Set<String> _usedNonces = <String>{};
@@ -31,8 +31,8 @@ class CompanionServer {
   final Map<String, Directory> _conversionDirectories = {};
   final FfmpegService _ffmpeg = FfmpegService();
 
-  bool get isRunning => _server != null;
-  int get port => _server?.port ?? 47831;
+  bool get isRunning => _servers.isNotEmpty;
+  int get port => _servers.isNotEmpty ? _servers.first.port : 47831;
 
   List<String> get localAddresses => List.unmodifiable(_localAddresses);
 
@@ -43,20 +43,17 @@ class CompanionServer {
   }
 
   Future<void> start() async {
-    if (_server != null) return;
+    if (_servers.isNotEmpty) return;
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
       includeLoopback: false,
     );
-    _localAddresses = interfaces
+    final addresses = interfaces
         .expand((interface) => interface.addresses)
-        .where((address) => !address.isLoopback)
-        .map((address) => address.address)
-        .toSet()
+        .where((address) => _isPrivateIpv4(address.address))
         .toList();
-    final addresses = _localAddresses;
     if (addresses.isEmpty) {
-      throw StateError('Connect this PC to a network before starting pairing.');
+      throw StateError('Connect this PC to a private IPv4 network before starting pairing.');
     }
     final random = Random.secure();
     _pairingKey = Uint8List.fromList(
@@ -67,13 +64,31 @@ class CompanionServer {
     _pairingExpiry = Timer(const Duration(minutes: 2), () {
       _pairingKey = null;
     });
-    _server = await HttpServer.bind(InternetAddress.anyIPv4, 47831, shared: false);
-    _server!.listen(_handle, onError: (_) {});
+    try {
+      for (final address in addresses) {
+        try {
+          final server = await HttpServer.bind(address, 47831, shared: false);
+          _servers.add(server);
+          _localAddresses.add(address.address);
+          server.listen(_handle, onError: (_) {});
+        } on SocketException {
+          // Another local service may already own this address/port. Keep other
+          // private interfaces available rather than binding to all interfaces.
+        }
+      }
+      if (_servers.isEmpty) {
+        throw StateError('Could not bind the pairing service to a private network interface.');
+      }
+    } catch (_) {
+      await stop();
+      rethrow;
+    }
   }
 
   Future<void> stop() async {
-    await _server?.close(force: true);
-    _server = null;
+    final servers = List<HttpServer>.from(_servers);
+    _servers.clear();
+    await Future.wait(servers.map((server) => server.close(force: true)));
     _pairingExpiry?.cancel();
     _pairingExpiry = null;
     _pairingKey = null;
@@ -113,6 +128,12 @@ class CompanionServer {
       ..set('X-Content-Type-Options', 'nosniff');
 
     try {
+      final remoteAddress = request.connectionInfo?.remoteAddress.address ?? '';
+      if (!_isPrivateIpv4(remoteAddress)) {
+        request.response.statusCode = HttpStatus.forbidden;
+        request.response.write(jsonEncode({'error': 'Private network access only'}));
+        return;
+      }
       if (request.contentLength > 80 * 1024 * 1024) {
         request.response.statusCode = 413;
         request.response.write(jsonEncode({'error': 'Request exceeds the transfer limit'}));
@@ -348,6 +369,18 @@ class CompanionServer {
         break;
       default: throw const FormatException('Unknown command');
     }
+  }
+
+  bool _isPrivateIpv4(String value) {
+    final parts = value.split('.');
+    if (parts.length != 4) return false;
+    final octets = parts.map(int.tryParse).toList();
+    if (octets.any((part) => part == null || part < 0 || part > 255)) return false;
+    final a = octets[0]!;
+    final b = octets[1]!;
+    return a == 10 ||
+        (a == 172 && b >= 16 && b <= 31) ||
+        (a == 192 && b == 168);
   }
 
   String _randomToken() => List<int>.generate(32, (_) => Random.secure().nextInt(256))
