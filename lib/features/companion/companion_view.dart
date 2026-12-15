@@ -91,7 +91,7 @@ class _CompanionViewState extends ConsumerState<CompanionView> {
             const SizedBox(height: 8),
             const Text('Pairing uses a random 256-bit key carried in the QR code. Pairing requests, remote commands, and playback status are encrypted with AES-256-GCM. A paired device receives a revocable token. Stop the session to revoke access.'),
             const SizedBox(height: 8),
-            Text('The LAN address and traffic timing remain visible, and HTTP does not authenticate the desktop endpoint. Encryption protects payload confidentiality and integrity. Use a trusted private network and never expose this port to the internet.', style: TextStyle(color: colors.error)),
+            Text('The pairing service listens only on private IPv4 network interfaces and rejects requests from non-private IP addresses. Pairing and device requests are authenticated and encrypted with AES-256-GCM. Network address and traffic timing metadata are still visible, so use a trusted private Wi-Fi network and do not configure internet port forwarding.', style: TextStyle(color: colors.onSurfaceVariant)),
           ]),
         )),
       ],
